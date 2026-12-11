@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const dotenv = require('dotenv');
+const fs = require('fs');
 const express = require('express');
 const cors = require('cors');
 const http = require('http');
@@ -228,7 +229,13 @@ app.use('/api', notFound);
 
 app.get('/', (request, response) => {
   response.set('Cache-Control', 'no-store');
-  response.sendFile(path.join(publicDirectory, 'index.html'));
+  const indexPage = path.join(publicDirectory, 'index.html');
+  if (fs.existsSync(indexPage)) {
+    response.sendFile(indexPage);
+    return;
+  }
+
+  response.type('text/plain').send('Backend is running.');
 });
 
 app.post('/login', (request, response, next) => {
