@@ -23,27 +23,6 @@ function errorHandler(error, request, response, next) {
   if (error instanceof SyntaxError && Object.prototype.hasOwnProperty.call(error, 'body')) {
     status = 400;
     message = 'The request body contains invalid JSON.';
-  } else if (error.name === 'ValidationError') {
-    status = 400;
-    message = Object.values(error.errors)
-      .map((validationError) => validationError.message)
-      .join(' ');
-  } else if (error.name === 'CastError') {
-    status = 400;
-    message = 'The request contains an invalid value.';
-  } else if (error.code === 11000) {
-    status = 409;
-    message = 'An order with that order ID already exists.';
-  } else if (
-    error.name === 'MongooseServerSelectionError' ||
-    error.name === 'MongoServerSelectionError' ||
-    error.name === 'MongoNetworkError' ||
-    (error.name === 'MongooseError' &&
-      typeof error.message === 'string' &&
-      error.message.includes('buffering timed out'))
-  ) {
-    status = 503;
-    message = 'The database is currently unavailable.';
   } else if (status >= 500) {
     message = 'An unexpected server error occurred.';
   }

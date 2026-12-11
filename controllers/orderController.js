@@ -1,5 +1,4 @@
-const { randomBytes } = require('crypto');
-const Order = require('../models/Order');
+const orderStore = require('../data/orderStore');
 
 function isRequestBody(body) {
   return body !== null && typeof body === 'object' && !Array.isArray(body);
@@ -11,8 +10,7 @@ async function broadcastAdminOrders(request) {
     return;
   }
 
-  const orders = await Order.find().sort({ createdAt: -1 }).lean();
-  io.to('admin-dashboard').emit('orders-list', orders);
+  io.to('admin-dashboard').emit('orders-list', orderStore.listOrders());
 }
 
 async function broadcastOrderUpdate(request, order) {
@@ -30,7 +28,7 @@ async function broadcastOrderUpdate(request, order) {
 
 async function listOrders(request, response, next) {
   try {
-    const orders = await Order.find().sort({ createdAt: -1 }).lean();
+    const orders = orderStore.listOrders();
     response.json({ success: true, data: orders });
   } catch (error) {
     next(error);
@@ -39,11 +37,9 @@ async function listOrders(request, response, next) {
 
 async function listCustomerOrders(request, response, next) {
   try {
-    const orders = await Order.find({
-      customerName: request.session.customerName,
-    })
-      .sort({ createdAt: -1 })
-      .lean();
+    const orders = orderStore.findOrdersByCustomerName(
+      request.session.customerName,
+    );
 
     response.json({
       success: true,
@@ -59,9 +55,9 @@ async function listCustomerOrders(request, response, next) {
 
 async function getOrder(request, response, next) {
   try {
-    const order = await Order.findOne({
-      orderId: request.params.orderId.toUpperCase(),
-    }).lean();
+    const order = orderStore.findOrderById(
+      request.params.orderId.toUpperCase(),
+    );
 
     if (!order) {
       response.status(404).json({
@@ -77,36 +73,6 @@ async function getOrder(request, response, next) {
   }
 }
 
-async function createOrder(request, response, next) {
-  try {
-    if (!isRequestBody(request.body)) {
-      response.status(400).json({
-        success: false,
-        message: 'Provide order details in the request body.',
-      });
-      return;
-    }
-
-    const { orderId, customerName, productName, quantity, status } =
-      request.body;
-    const order = await Order.create({
-      orderId:
-        typeof orderId === 'string' && orderId.trim()
-          ? orderId
-          : `ORD-${randomBytes(3).toString('hex').toUpperCase()}`,
-      customerName,
-      productName,
-      quantity,
-      status,
-    });
-
-    await broadcastAdminOrders(request);
-    response.status(201).json({ success: true, data: order });
-  } catch (error) {
-    next(error);
-  }
-}
-
 async function updateOrder(request, response, next) {
   try {
     if (!isRequestBody(request.body)) {
@@ -117,38 +83,22 @@ async function updateOrder(request, response, next) {
       return;
     }
 
-    const allowedFields = [
-      'customerName',
-      'productName',
-      'quantity',
-      'status',
-    ];
-    const update = {};
-
-    for (const [field, value] of Object.entries(request.body)) {
-      if (!allowedFields.includes(field)) {
-        response.status(400).json({
-          success: false,
-          message: `The ${field} field cannot be updated.`,
-        });
-        return;
-      }
-      update[field] = value;
-    }
-
-    if (Object.keys(update).length === 0) {
+    if (
+      Object.keys(request.body).length !== 1 ||
+      typeof request.body.status !== 'string' ||
+      !orderStore.orderStatuses.includes(request.body.status)
+    ) {
       response.status(400).json({
         success: false,
-        message: 'Provide at least one valid order field to update.',
+        message: 'Choose a valid order status.',
       });
       return;
     }
 
-    const order = await Order.findOneAndUpdate(
-      { orderId: request.params.orderId.toUpperCase() },
-      update,
-      { new: true, runValidators: true },
-    ).lean();
+    const order = orderStore.updateOrderStatus(
+      request.params.orderId.toUpperCase(),
+      request.body.status,
+    );
 
     if (!order) {
       response.status(404).json({
@@ -158,11 +108,7 @@ async function updateOrder(request, response, next) {
       return;
     }
 
-    if (Object.prototype.hasOwnProperty.call(update, 'status')) {
-      await broadcastOrderUpdate(request, order);
-    } else {
-      await broadcastAdminOrders(request);
-    }
+    await broadcastOrderUpdate(request, order);
 
     response.json({
       success: true,
@@ -174,37 +120,9 @@ async function updateOrder(request, response, next) {
   }
 }
 
-async function deleteOrder(request, response, next) {
-  try {
-    const order = await Order.findOneAndDelete({
-      orderId: request.params.orderId.toUpperCase(),
-    }).lean();
-
-    if (!order) {
-      response.status(404).json({
-        success: false,
-        message: 'That order does not exist.',
-      });
-      return;
-    }
-
-    await broadcastAdminOrders(request);
-
-    response.json({
-      success: true,
-      message: `Order ${order.orderId} was deleted.`,
-      data: order,
-    });
-  } catch (error) {
-    next(error);
-  }
-}
-
 module.exports = {
   listOrders,
   listCustomerOrders,
   getOrder,
-  createOrder,
   updateOrder,
-  deleteOrder,
 };

@@ -6,9 +6,7 @@ const http = require('http');
 const path = require('path');
 const session = require('express-session');
 const { Server } = require('socket.io');
-const connectDB = require('./config/db');
-const seedSampleOrders = require('./config/seed');
-const Order = require('./models/Order');
+const orderStore = require('./data/orderStore');
 const orderRoutes = require('./routes/orderRoutes');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
@@ -31,7 +29,7 @@ const sessionStores = {
   customer: new session.MemoryStore(),
 };
 const authenticatedSocketIdsBySession = new Map();
-const orderStatuses = Order.orderStatuses;
+const { orderStatuses } = orderStore;
 
 function createSessionMiddleware(role) {
   return session({
@@ -66,16 +64,8 @@ function getCustomerRoom(customerName) {
   return `customer:${customerName.toLowerCase()}`;
 }
 
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 function getSessionKey(role, sessionId) {
   return `${role}:${sessionId}`;
-}
-
-async function getOrders() {
-  return Order.find().sort({ createdAt: -1 }).lean();
 }
 
 function registerAuthenticatedSocket(socket, role, sessionId) {
@@ -187,11 +177,7 @@ async function updateOrderStatus(socket, request) {
   }
 
   try {
-    const order = await Order.findOneAndUpdate(
-      { orderId },
-      { status: request.status },
-      { new: true, runValidators: true },
-    ).lean();
+    const order = orderStore.updateOrderStatus(orderId, request.status);
 
     if (!order) {
       socket.emit('admin-update-result', {
@@ -205,7 +191,7 @@ async function updateOrderStatus(socket, request) {
       'order-status-updated',
       order,
     );
-    io.to('admin-dashboard').emit('orders-list', await getOrders());
+    io.to('admin-dashboard').emit('orders-list', orderStore.listOrders());
     socket.emit('admin-update-result', {
       success: true,
       message: `Order ${order.orderId} is now ${order.status}.`,
@@ -300,16 +286,7 @@ app.post('/login', (request, response, next) => {
     return;
   }
 
-  Order.findOne({
-    customerName: {
-      $regex: `^${escapeRegExp(enteredName)}$`,
-      $options: 'i',
-    },
-  })
-    .select('customerName')
-    .lean()
-    .then(finishLogin)
-    .catch(next);
+  finishLogin(orderStore.findCustomerByName(enteredName));
 });
 
 app.get('/customer', sessionMiddlewares.customer, (request, response) => {
@@ -423,9 +400,6 @@ io.on('connection', (socket) => {
 app.use(errorHandler);
 
 async function startServer() {
-  await connectDB();
-  await seedSampleOrders();
-
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(PORT, () => {
