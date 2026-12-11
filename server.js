@@ -215,7 +215,7 @@ app.use(express.urlencoded({ extended: false }));
 app.use(express.static(publicDirectory, { index: false }));
 app.get('/vendor/axios.min.js', (request, response, next) => {
   response.sendFile(
-    path.join(__dirname, '..', 'node_modules', 'axios', 'dist', 'axios.min.js'),
+    path.join(__dirname, 'node_modules', 'axios', 'dist', 'axios.min.js'),
     (error) => {
       if (error) {
         next(error);
